@@ -1,0 +1,127 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard KPI</title><script src="https://accounts.google.com/gsi/client" async></script>
+<style>
+:root{color-scheme:light;--bg:#f3f5f9;--card:#fff;--ink:#1b2440;--mute:#5d6680;--line:#d8ddea;--accent:#2f4b9a;--ok:#1d7a4f;--warn:#a86400;--bad:#b3362b}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141a2b;--card:#1d253a;--ink:#e8ecf6;--mute:#9da7c0;--line:#323c58;--accent:#8ea6ee;--ok:#5fc795;--warn:#e7ad52;--bad:#f08a80}}
+body{margin:0;font:14px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:3px dashed var(--accent);background:var(--card)}
+h1{font-size:18px;margin:0 auto 0 0}main{max-width:1000px;margin:auto;padding:16px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+button{cursor:pointer}button.on,button.go{background:var(--accent);color:var(--card);border-color:var(--accent)}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}label{display:grid;font-size:12px;color:var(--mute)}
+.big{font-size:32px;font-weight:700}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.mute{color:var(--mute)}a{color:var(--accent)}
+</style></head><body>
+<header><h1>Dashboard KPI</h1><input type="month" id="per"><select id="who" aria-label="Karyawan"></select><span id="auth"></span></header>
+<main><nav id="nav"></nav><div id="view">Silakan login.</div></main>
+<script>
+// Isi dua nilai ini untuk mode produksi. Kosong = mode demo (data contoh, tanpa keamanan).
+const API_URL='', CLIENT_ID='';
+const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let D, token, tab='KPI', who;
+$('#per').value=new Date().toISOString().slice(0,7);
+
+// ---------- demo ----------
+function demoDb(){
+ const P=[['cs','CS Input Order Jubelio'],['smc','Social Media Coordinator'],['gd','Graphic Designer'],['pd1','Product Designer 1'],['pd2','Product Designer 2'],['prd','Production & Restock'],['qc','Quality Control'],['tarissa','Tarissa (Atasan)','atasan'],['debora','Debora (HR)','hr']];
+ const pd=[['PD-1','Produk/sample lolos approval','Jumlah','Naik',4,50],['PD-2','Ketepatan timeline','Rasio','Naik',90,50]];
+ const T={cs:[['CS-1','Akurasi input Jubelio','Rasio','Naik',100,40],['CS-2','Ketepatan waktu input','Rasio','Naik',90,30],['CS-3','Respons chat sesuai SLA','Rasio','Naik',100,30]],
+  smc:[['SM-1','Realisasi content plan','Rasio','Naik',90,40],['SM-2','Engagement rate','Rasio','Naik',5,30],['SM-3','Reach','Jumlah','Naik',10000,30]],
+  gd:[['GD-1','Desain tepat waktu','Rasio','Naik',90,50],['GD-2','Desain tanpa revisi mayor','Rasio','Naik',80,50]],pd1:pd,pd2:pd,
+  prd:[['PR-1','Produksi/restock tepat waktu','Rasio','Naik',90,50],['PR-2','Ketersediaan stok SKU prioritas','Rasio','Naik',95,50]],
+  qc:[['QC-1','Produk lolos QC','Rasio','Naik',97,50],['QC-2','Defect rate','Rasio','Turun',3,50]]};
+ const per=$('#per').value;
+ return {users:P.map(([uid,nama,role='karyawan'])=>({uid,nama,posisi:nama,role,email:''})),
+  target:Object.entries(T).flatMap(([uid,a])=>a.map(([kode,indikator,tipe,arah,target,bobot])=>({periode:per,uid,kode,indikator,tipe,arah,target,bobot,oleh:'Contoh'}))),
+  kerja:[],output:[],review:[]};
+}
+let demo, meDemo='debora';
+function demoApi(a,p){
+ demo??=demoDb(); const me=demo.users.find(u=>u.uid===meDemo);
+ if(a==='kerja')demo.kerja.push({...p,uid:me.uid});
+ if(a==='output')demo.output.push({...p,uid:me.uid,waktu:new Date().toISOString()});
+ if(a==='target'){demo.target=demo.target.filter(t=>!(t.uid===p.uid&&t.periode===p.periode&&t.kode===p.kode));demo.target.push({...p,oleh:me.nama});}
+ if(a==='review'){demo.review=demo.review.filter(r=>!(r.uid===p.uid&&r.periode===p.periode));demo.review.push(p);}
+ if(a==='remind')alert('Mode demo: email tidak dikirim.');
+ const f=x=>me.role==='karyawan'?x.filter(r=>r.uid===me.uid):x;
+ return {me,users:f(demo.users),target:f(demo.target),kerja:f(demo.kerja),output:f(demo.output),review:f(demo.review)};
+}
+async function api(action='state',data={}){
+ const r=API_URL?await(await fetch(API_URL,{method:'POST',body:JSON.stringify({token,action,data})})).json():demoApi(action,data);
+ if(r.error)return alert(r.error);
+ D=r; render();
+}
+
+// ---------- hitung ----------
+function score(uid){
+ const per=$('#per').value;
+ const rows=D.target.filter(t=>t.uid===uid&&t.periode===per).map(t=>{
+  const o=D.output.filter(x=>x.uid===uid&&x.kode===t.kode&&x.tanggal.startsWith(per));
+  const sum=k=>o.reduce((s,x)=>s+Number(x[k]||0),0);
+  const real=!o.length?null:t.tipe==='Jumlah'?sum('realisasi'):sum('total')?sum('realisasi')/sum('total')*100:null;
+  const cap=real===null?0:Math.min(1,t.arah==='Turun'?(real?t.target/real:1):real/t.target);
+  return {...t,real,cap,nilai:cap*t.bobot};
+ });
+ return {rows,total:rows.reduce((s,r)=>s+r.nilai,0),bobot:rows.reduce((s,r)=>s+Number(r.bobot),0)};
+}
+const kategori=s=>s>=95?['Sangat baik',100]:s>=85?['Baik',80]:s>=75?['Cukup',60]:s>=60?['Kurang',40]:['Perlu perbaikan',0];
+const status=uid=>D.review.find(r=>r.uid===uid&&r.periode===$('#per').value)||{status:'Menunggu review',komentar:''};
+const badge=s=>`<b class="${s==='Completed'?'ok':s==='Perlu revisi'?'bad':'warn'}">${s}</b>`;
+const table=(h,r)=>`<div class="box"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(x=>`<tr>${x.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${h.length}" class="mute">Belum ada data periode ini.</td></tr>`}</table></div>`;
+const field=(n,l,type='text',extra='required')=>`<label>${l}<input name="${n}" type="${type}" ${extra}></label>`;
+const form=(a,inner,btn)=>`<div class="box"><form data-a="${a}">${inner}<button class="go">${btn}</button></form></div>`;
+
+function render(){
+ const me=D.me, per=$('#per').value, role=me.role;
+ const people=D.users.filter(u=>u.role!=='hr'||u.uid===me.uid);
+ if(!people.some(u=>u.uid===who))who=me.uid;
+ $('#who').innerHTML=people.map(u=>`<option value="${esc(u.uid)}" ${u.uid===who?'selected':''}>${esc(u.nama)}</option>`).join('');
+ const tabs=['KPI','Pekerjaan','Output','Target',...(role==='hr'?['Rekap HR']:[])];
+ if(!tabs.includes(tab))tab='KPI';
+ $('#nav').innerHTML=tabs.map(t=>`<button data-t="${t}" class="${t===tab?'on':''}">${t}</button>`).join('');
+ const S=score(who), self=who===me.uid, mine=a=>a.filter(x=>x.uid===who), pct=n=>n===null?'Belum diisi':+n.toFixed(1);
+ let h='';
+ if(tab==='KPI'){
+  const r=status(who), k=kategori(S.total);
+  h=`<div class="box"><span class="big">${S.total.toFixed(1)}%</span> ${k[0]}, bonus cair ${k[1]}% ${r.status==='Completed'?'':'<span class="mute">(sementara)</span>'}<br>${badge(r.status)} ${esc(r.komentar)}${S.bobot!==100?`<br><b class="bad">Total bobot ${S.bobot}%, seharusnya 100%.</b>`:''}</div>`+
+   table(['Indikator','Target','Realisasi','Capaian','Bobot','Nilai'],S.rows.map(x=>[esc(x.kode+' '+x.indikator),esc(x.target),pct(x.real),(x.cap*100).toFixed(1)+'%',esc(x.bobot)+'%',x.nilai.toFixed(1)]));
+  if(role==='atasan'&&!self)h+=form('review',`<label>Status<select name="status"><option>Menunggu review</option><option>Perlu revisi</option><option>Completed</option></select></label>${field('komentar','Keterangan','text','')}`,'Simpan review');
+ }
+ if(tab==='Pekerjaan'){
+  if(self)h=form('kerja',field('mulai','Tanggal mulai','date')+field('selesai','Tanggal selesai','date','')+field('jobdesc','Jobdesc harian')+field('hasil','Hasil','text',''),'Simpan pekerjaan');
+  h+=table(['Mulai','Selesai','Jobdesc','Hasil'],mine(D.kerja).filter(x=>x.mulai.startsWith(per)||x.selesai?.startsWith(per)).map(x=>[esc(x.mulai),esc(x.selesai||'Berjalan'),esc(x.jobdesc),esc(x.hasil)]));
+ }
+ if(tab==='Output'){
+  if(self)h=form('output',field('tanggal','Tanggal','date')+`<label>Indikator<select name="kode">${S.rows.map(x=>`<option value="${esc(x.kode)}">${esc(x.kode+' '+x.indikator)}</option>`).join('')}</select></label>`+field('realisasi','Realisasi (jumlah berhasil)','number','required min="0" step="any"')+field('total','Total (kosongkan untuk tipe Jumlah)','number','min="0" step="any"')+field('evidence','Link evidence (opsional)','url','pattern="https://.*"')+field('catatan','Catatan','text',''),'Simpan output');
+  h+=table(['Tanggal','Indikator','Realisasi','Total','Evidence','Catatan'],mine(D.output).filter(x=>x.tanggal.startsWith(per)).map(x=>[esc(x.tanggal),esc(x.kode),esc(x.realisasi),esc(x.total),/^https:\/\//.test(x.evidence)?`<a href="${esc(x.evidence)}" target="_blank" rel="noopener">Buka</a>`:'',esc(x.catatan)]));
+ }
+ if(tab==='Target'){
+  if(role==='hr'||role==='bod'||(role==='atasan'&&!self))h=form('target',field('kode','Kode')+field('indikator','Indikator')+`<label>Tipe<select name="tipe"><option>Rasio</option><option>Jumlah</option></select></label><label>Arah<select name="arah"><option>Naik</option><option>Turun</option></select></label>`+field('target','Target (% atau jumlah)','number','required min="0.01" step="any"')+field('bobot','Bobot %','number','required min="0" max="100"'),'Simpan target')+'<p class="mute">Kode yang sama pada periode yang sama akan diperbarui.</p>';
+  h+=table(['Kode','Indikator','Tipe','Arah','Target','Bobot','Diisi oleh'],S.rows.map(x=>[x.kode,x.indikator,x.tipe,x.arah,x.target,x.bobot+'%',x.oleh].map(esc)));
+ }
+ if(tab==='Rekap HR'){
+  const [y,m]=per.split('-').map(Number), due=new Date(Date.UTC(y,m,15)).toISOString().slice(0,10);
+  const list=D.users.filter(u=>u.role==='karyawan').map(u=>{const o=D.output.filter(x=>x.uid===u.uid&&x.tanggal.startsWith(per));return {u,last:o.map(x=>String(x.waktu).slice(0,10)).sort().pop()};});
+  const sudah=list.filter(x=>x.last).length;
+  h=`<div class="box"><b class="ok">${sudah} sudah update</b>, <b class="bad">${list.length-sudah} belum</b>. Batas: ${due}. <button data-r="">Kirim email ke semua yang belum</button></div>`+
+   table(['Karyawan','Update terakhir','Ketepatan','Skor','Review',''],list.map(({u,last})=>[esc(u.nama),last||'<b class="bad">Belum</b>',last?(last<=due?'On-time':'Terlambat'):(new Date().toISOString().slice(0,10)>due?'Terlambat':'Menunggu'),score(u.uid).total.toFixed(1)+'%',badge(status(u.uid).status),last?'':`<button data-r="${esc(u.uid)}">Ingatkan</button>`]));
+ }
+ $('#view').innerHTML=h;
+}
+document.addEventListener('click',e=>{const d=e.target.dataset;
+ if(d.t){tab=d.t;render();}
+ if(d.r!==undefined&&confirm('Kirim email pengingat?'))api('remind',{periode:$('#per').value,uid:d.r});});
+document.addEventListener('submit',e=>{e.preventDefault();api(e.target.dataset.a,{...Object.fromEntries(new FormData(e.target)),uid:who,periode:$('#per').value});});
+$('#who').onchange=e=>{who=e.target.value;render();};
+$('#per').onchange=()=>D&&render();
+window.onload=()=>{
+ if(!API_URL){
+  $('#auth').innerHTML='<label>Demo, masuk sebagai<select id="as"><option value="debora">HR</option><option value="tarissa">Atasan</option><option value="cs">Karyawan (CS)</option></select></label>';
+  $('#as').onchange=e=>{meDemo=who=e.target.value;api();}; return api();
+ }
+ google.accounts.id.initialize({client_id:CLIENT_ID,callback:r=>{token=r.credential;who=null;api();}});
+ google.accounts.id.renderButton($('#auth'),{});
+};
+</script></body></html>
